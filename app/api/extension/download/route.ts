@@ -12,8 +12,14 @@ function sanitizeConfig(raw: Partial<ExtensionConfig> | null): ExtensionConfig {
     riskPerTradePct: Math.max(0.1, Math.min(10, Number(raw?.riskPerTradePct) || DEFAULT_EXTENSION_CONFIG.riskPerTradePct)),
     cashBufferPct: Math.max(0, Math.min(90, Number(raw?.cashBufferPct) || DEFAULT_EXTENSION_CONFIG.cashBufferPct)),
     maxDailyLossPct: Math.max(0.5, Math.min(25, Number(raw?.maxDailyLossPct) || DEFAULT_EXTENSION_CONFIG.maxDailyLossPct)),
+    maxTradesPerDay: Math.max(1, Math.min(50, Number(raw?.maxTradesPerDay) || DEFAULT_EXTENSION_CONFIG.maxTradesPerDay)),
+    minRiskReward: Math.max(1, Math.min(5, Number(raw?.minRiskReward) || DEFAULT_EXTENSION_CONFIG.minRiskReward)),
+    analysisIntervalSec: Math.max(10, Math.min(300, Number(raw?.analysisIntervalSec) || DEFAULT_EXTENSION_CONFIG.analysisIntervalSec)),
+    tradingStyle: raw?.tradingStyle || DEFAULT_EXTENSION_CONFIG.tradingStyle,
+    weights: raw?.weights || DEFAULT_EXTENSION_CONFIG.weights,
     autoDetectTicker: raw?.autoDetectTicker !== false,
     enableSidePanel: raw?.enableSidePanel !== false,
+    enableNotifications: raw?.enableNotifications !== false,
     apiBridgeUrl: typeof raw?.apiBridgeUrl === 'string' ? raw.apiBridgeUrl.slice(0, 200) : '',
   };
 }

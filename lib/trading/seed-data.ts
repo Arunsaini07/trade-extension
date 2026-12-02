@@ -382,7 +382,26 @@ export const DEFAULT_EXTENSION_CONFIG: ExtensionConfig = {
   riskPerTradePct: 1.0,
   cashBufferPct: 20,
   maxDailyLossPct: 3.0,
+  maxTradesPerDay: 5,
+  minRiskReward: 1.5,
+  analysisIntervalSec: 30,
+  tradingStyle: 'Intraday',
+  weights: {
+    trend: 25,
+    priceAction: 20,
+    momentum: 20,
+    volume: 15,
+    multiTimeframe: 20,
+  },
   autoDetectTicker: true,
   enableSidePanel: true,
+  enableNotifications: true,
   apiBridgeUrl: '',
 };
+
+export const SEED_MARKET_INDICES = [
+  { symbol: '^NSEI', name: 'NIFTY 50', price: 24385.4, changePct: 0.42, trend: 'Bullish' as const, source: 'snapshot' as const },
+  { symbol: '^NSEBANK', name: 'BANK NIFTY', price: 52190.15, changePct: 0.28, trend: 'Bullish' as const, source: 'snapshot' as const },
+  { symbol: '^BSESN', name: 'SENSEX', price: 80142.8, changePct: 0.36, trend: 'Bullish' as const, source: 'snapshot' as const },
+  { symbol: '^GSPC', name: 'S&P 500', price: 6042.15, changePct: 0.31, trend: 'Bullish' as const, source: 'snapshot' as const },
+];

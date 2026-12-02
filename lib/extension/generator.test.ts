@@ -4,16 +4,20 @@ import { buildExtensionBundle } from './generator';
 import { generateExtensionIconPng } from './png-icon';
 import { DEFAULT_EXTENSION_CONFIG } from '../trading/seed-data';
 
-test('extension generator produces valid MV3 manifest and all referenced files', () => {
+test('extension generator produces valid MV3 manifest with v2.0 intelligence permissions', () => {
   const bundle = buildExtensionBundle(DEFAULT_EXTENSION_CONFIG);
   const manifest = JSON.parse(bundle.textFiles['manifest.json']);
 
   assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.version, '2.0.0');
+  assert.ok(manifest.permissions.includes('notifications'));
+  assert.ok(manifest.permissions.includes('tabs'));
   assert.equal(manifest.action.default_popup, 'popup.html');
   assert.equal(manifest.background.service_worker, 'background.js');
-  assert.ok(bundle.textFiles['popup.html'].includes('popup.js'));
+  assert.ok(bundle.textFiles['popup.html'].includes('mtf-tbody'));
   assert.ok(bundle.textFiles['sidepanel.html'].includes('sidepanel-mode'));
-  assert.ok(bundle.textFiles['content.js'].includes('GET_ACTIVE_TICKER'));
+  assert.ok(bundle.textFiles['content.js'].includes('GET_SCREEN_CONTEXT'));
+  assert.ok(bundle.textFiles['background.js'].includes('ANALYZE_SYMBOL_MTF'));
   assert.ok(bundle.textFiles['README.txt'].includes('chrome://extensions'));
 });
 

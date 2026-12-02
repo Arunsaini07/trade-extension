@@ -40,7 +40,7 @@ export default function ExtensionCodeAndInstall({ config }: ExtensionCodeAndInst
       {/* File Inspector */}
       <section
         id="package-files"
-        className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3"
+        className="lg:col-span-7 min-w-0 bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -86,7 +86,7 @@ export default function ExtensionCodeAndInstall({ config }: ExtensionCodeAndInst
       {/* 3-Step Chrome Install Guide */}
       <section
         id="install-guide"
-        className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-4"
+        className="lg:col-span-5 min-w-0 bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-4"
       >
         <div>
           <h2 className="text-base font-display font-bold text-slate-900">

@@ -5,16 +5,20 @@ import {
   Activity,
   AlertTriangle,
   Bell,
+  BellRing,
   Calculator,
   Check,
   Clock,
   Crosshair,
   FileBarChart2,
   Landmark,
+  Layers,
   Newspaper,
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   Target,
 } from 'lucide-react';
 import {
@@ -31,18 +35,38 @@ import {
   SEED_NEWS_CATALYSTS,
   SNAPSHOT_QUOTES,
 } from '@/lib/trading/seed-data';
+import { evaluateModularStrategies } from '@/lib/trading/strategies';
 import type {
+  BacktestMetrics,
   ExtensionConfig,
+  MarketIndexSummary,
   MarketQuote,
+  MultiTimeframeBundle,
   PaperOrder,
   PriceAlert,
   SetupTag,
   SkillId,
+  TimeframeId,
+  TradingDecision,
+  TradingOpportunity,
 } from '@/lib/trading/types';
 import IntradayChart from './IntradayChart';
+import TradingIntelligencePanels from './TradingIntelligencePanels';
 
 interface SkillWorkbenchProps {
   activeQuote: MarketQuote;
+  mtfBundle: MultiTimeframeBundle;
+  decision: TradingDecision;
+  backtest: BacktestMetrics | null;
+  indices: MarketIndexSummary[];
+  activeTimeframe: TimeframeId;
+  onSelectTimeframe: (tf: TimeframeId) => void;
+  enabledStrategies: Record<string, boolean>;
+  onToggleStrategy: (id: string) => void;
+  opportunities: TradingOpportunity[];
+  autoMonitor: boolean;
+  onToggleAutoMonitor: () => void;
+  onClearOpportunities: () => void;
   isLoadingQuote: boolean;
   quoteError: string | null;
   onSelectSymbol: (symbol: string) => void;
@@ -58,6 +82,10 @@ interface SkillWorkbenchProps {
 }
 
 const SKILLS: { id: SkillId; label: string; repoSlug: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'decision', label: 'AI Decision', repoSlug: 'decision-engine', icon: Sparkles },
+  { id: 'mtf', label: 'Multi-Timeframe', repoSlug: 'mtf-10-charts', icon: Layers },
+  { id: 'strategies', label: 'Strategy Matrix', repoSlug: 'strategy-backtest', icon: SlidersHorizontal },
+  { id: 'opportunities', label: 'Opportunity Feed', repoSlug: 'live-alerts', icon: BellRing },
   { id: 'scanner', label: 'Chart Scanner', repoSlug: 'trader-scanner', icon: Activity },
   { id: 'entry', label: 'Entry Timer', repoSlug: 'trader-entry', icon: Crosshair },
   { id: 'exit', label: 'Exit Planner', repoSlug: 'trader-exit', icon: Target },
@@ -71,8 +99,22 @@ const SKILLS: { id: SkillId; label: string; repoSlug: string; icon: React.Compon
   { id: 'congress', label: 'Congress Tracker', repoSlug: 'trader-congress', icon: Landmark },
 ];
 
+const TIMEFRAMES: TimeframeId[] = ['1m', '3m', '5m', '10m', '15m', '30m', '1h', '4h', '1d', '1wk'];
+
 export default function SkillWorkbench({
   activeQuote,
+  mtfBundle,
+  decision,
+  backtest,
+  indices,
+  activeTimeframe,
+  onSelectTimeframe,
+  enabledStrategies,
+  onToggleStrategy,
+  opportunities,
+  autoMonitor,
+  onToggleAutoMonitor,
+  onClearOpportunities,
   isLoadingQuote,
   quoteError,
   onSelectSymbol,
@@ -86,26 +128,19 @@ export default function SkillWorkbench({
   onAddAlert,
   onRemoveAlert,
 }: SkillWorkbenchProps) {
-  const [activeSkill, setActiveSkill] = useState<SkillId>('scanner');
+  const [activeSkill, setActiveSkill] = useState<SkillId>('decision');
   const [symbolInput, setSymbolInput] = useState(activeQuote.symbol);
   const [scannerFilter, setScannerFilter] = useState<'ALL' | SetupTag>('ALL');
   const [tradeSide, setTradeSide] = useState<'BUY' | 'SELL'>('BUY');
   const [realizedDailyPnl, setRealizedDailyPnl] = useState<number>(0);
 
-  // Time Machine state
   const [winRatePct, setWinRatePct] = useState(54);
   const [rewardToRisk, setRewardToRisk] = useState(2.0);
   const [tradesCount, setTradesCount] = useState(40);
   const [simSeed, setSimSeed] = useState(20261202);
-
-  // Paper broker confirmation gate
   const [humanConfirmed, setHumanConfirmed] = useState(false);
-
-  // Alerts input
   const [alertCondition, setAlertCondition] = useState<PriceAlert['condition']>('ABOVE');
   const [alertThreshold, setAlertThreshold] = useState('');
-
-  // Congress filter
   const [congressFilter, setCongressFilter] = useState<'ACTIVE' | 'ALL'>('ALL');
 
   const curSym = activeQuote.currency === 'INR' ? '₹' : '$';
@@ -113,6 +148,12 @@ export default function SkillWorkbench({
   const exitPlan = useMemo(
     () => buildExitPlan(activeQuote.price, activeQuote.atr14, tradeSide, activeQuote.symbol),
     [activeQuote, tradeSide]
+  );
+
+  const activeSnap = mtfBundle.timeframes[activeTimeframe];
+  const allStrategies = useMemo(
+    () => evaluateModularStrategies(activeSnap, enabledStrategies),
+    [activeSnap, enabledStrategies]
   );
 
   const budget = useMemo(
@@ -143,8 +184,12 @@ export default function SkillWorkbench({
         realizedDailyPnl,
         openPositionRiskDollars: openRiskDollars,
         proposedTradeRiskDollars: budget.actualRiskDollars,
+        tradesPlacedToday: paperOrders.length,
+        maxTradesPerDay: config.maxTradesPerDay,
+        proposedRiskReward: decision.riskRewardRatio,
+        minRiskReward: config.minRiskReward,
       }),
-    [config, realizedDailyPnl, openRiskDollars, budget.actualRiskDollars]
+    [config, realizedDailyPnl, openRiskDollars, budget.actualRiskDollars, paperOrders.length, decision.riskRewardRatio]
   );
 
   const timeMachine = useMemo(
@@ -176,15 +221,11 @@ export default function SkillWorkbench({
   const handleSymbolSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = symbolInput.trim().toUpperCase();
-    if (cleaned) {
-      onSelectSymbol(cleaned);
-    }
+    if (cleaned) onSelectSymbol(cleaned);
   };
 
   const handlePlaceOrder = () => {
-    if (!humanConfirmed || riskStatus.status === 'LOCKED' || budget.recommendedShares <= 0) {
-      return;
-    }
+    if (!humanConfirmed || riskStatus.status === 'LOCKED' || budget.recommendedShares <= 0) return;
     onPlacePaperOrder({
       id: `ORD-${Date.now().toString().slice(-6)}`,
       symbol: activeQuote.symbol,
@@ -233,26 +274,40 @@ export default function SkillWorkbench({
       id="workbench"
       className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-5"
     >
-      {/* Top Symbol Search & Live Quote Strip */}
+      {/* Top Symbol Search, Timeframe Selector & Live Quote Strip */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div className="flex flex-col gap-2">
-          <form onSubmit={handleSymbolSubmit} className="flex items-center gap-2">
-            <div className="relative flex-1 sm:w-64">
+          <form onSubmit={handleSymbolSubmit} className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[180px] sm:w-56">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={symbolInput}
                 onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
-                placeholder="Ticker (NVDA, RELIANCE.NS)"
+                placeholder="Ticker (NVDA, TATACONSUM.NS)"
                 aria-label="Search ticker symbol"
                 className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600 font-mono uppercase"
               />
             </div>
+
+            <select
+              value={activeTimeframe}
+              onChange={(e) => onSelectTimeframe(e.target.value as TimeframeId)}
+              aria-label="Active chart timeframe"
+              className="px-2.5 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 font-mono"
+            >
+              {TIMEFRAMES.map((tf) => (
+                <option key={tf} value={tf}>
+                  {tf}
+                </option>
+              ))}
+            </select>
+
             <button
               type="submit"
               className="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Load Ticker
+              Analyze
             </button>
             <button
               type="button"
@@ -264,8 +319,8 @@ export default function SkillWorkbench({
             </button>
           </form>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            {['NVDA', 'AAPL', 'TSLA', 'SPY', 'RELIANCE.NS', 'TCS.NS'].map((sym) => (
+          <div className="flex flex-wrap items-center gap-1 text-xs">
+            {['NVDA', 'AAPL', 'TSLA', 'RELIANCE.NS', 'TATACONSUM.NS', 'HDFCBANK.NS'].map((sym) => (
               <button
                 key={sym}
                 type="button"
@@ -273,7 +328,7 @@ export default function SkillWorkbench({
                   setSymbolInput(sym);
                   onSelectSymbol(sym);
                 }}
-                className={`px-2.5 py-1 rounded-md border text-xs font-mono transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2 py-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeQuote.symbol === sym
                     ? 'bg-slate-900 text-white border-slate-900'
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
@@ -285,14 +340,15 @@ export default function SkillWorkbench({
           </div>
         </div>
 
-        <div className="flex items-baseline justify-between lg:justify-end gap-6">
-          <div>
+        <div className="flex items-baseline justify-between lg:justify-end gap-5 min-w-0">
+          <div className="min-w-0">
             <div className="text-lg font-display font-bold text-slate-900">
               {activeQuote.symbol}{' '}
               <span className="text-sm font-normal text-slate-500">· {activeQuote.name}</span>
             </div>
-            <div className="text-xs text-slate-500">
-              {activeQuote.market} Market · {activeQuote.source === 'live' ? 'Live Yahoo Feed' : 'Cached Snapshot'} · RSI {activeQuote.rsi14.toFixed(1)}
+            <div className="text-xs text-slate-500 whitespace-nowrap truncate">
+              {activeQuote.exchange || activeQuote.market} · {activeTimeframe} ·{' '}
+              {mtfBundle.freshness.note}
             </div>
           </div>
           <div className="text-right tabular-nums">
@@ -324,16 +380,16 @@ export default function SkillWorkbench({
       <IntradayChart
         candles={activeQuote.candles}
         vwap={activeQuote.vwap}
-        stopLoss={exitPlan.stopLoss}
-        targetPrice={exitPlan.target2}
+        stopLoss={decision.stopLoss}
+        targetPrice={decision.target2}
         currency={activeQuote.currency}
       />
 
-      {/* 11-Skill Selector Grid */}
+      {/* Unified Skill & Intelligence Tab Rail */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-900">
-            11 Trading Desk Skills — {activeSkillMeta.label}
+            Trading Intelligence &amp; Desk Modules — {activeSkillMeta.label}
           </h2>
           <span className="text-xs font-mono text-slate-500">
             {activeSkillMeta.repoSlug}
@@ -342,7 +398,7 @@ export default function SkillWorkbench({
         <div
           className="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-lg"
           role="tablist"
-          aria-label="Day trader skills"
+          aria-label="Trading intelligence and day trader skills"
         >
           {SKILLS.map((skill) => {
             const Icon = skill.icon;
@@ -368,8 +424,31 @@ export default function SkillWorkbench({
         </div>
       </div>
 
-      {/* Active Skill View */}
+      {/* Active View */}
       <div className="min-h-[300px]">
+        {(activeSkill === 'decision' ||
+          activeSkill === 'mtf' ||
+          activeSkill === 'strategies' ||
+          activeSkill === 'opportunities') && (
+          <TradingIntelligencePanels
+            mode={activeSkill}
+            decision={decision}
+            bundle={mtfBundle}
+            backtest={backtest}
+            indices={indices}
+            allStrategies={allStrategies}
+            enabledStrategies={enabledStrategies}
+            onToggleStrategy={onToggleStrategy}
+            config={config}
+            onUpdateConfig={onUpdateConfig}
+            opportunities={opportunities}
+            autoMonitor={autoMonitor}
+            onToggleAutoMonitor={onToggleAutoMonitor}
+            onClearOpportunities={onClearOpportunities}
+            onSelectTimeframe={onSelectTimeframe}
+          />
+        )}
+
         {activeSkill === 'scanner' && (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -448,11 +527,11 @@ export default function SkillWorkbench({
                             onClick={() => {
                               setSymbolInput(row.symbol);
                               onSelectSymbol(row.symbol);
-                              setActiveSkill('entry');
+                              setActiveSkill('decision');
                             }}
                             className="px-2.5 py-1 text-xs font-medium text-sky-700 hover:text-sky-900 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                           >
-                            Inspect
+                            Analyze
                           </button>
                         </td>
                       </tr>
@@ -681,9 +760,9 @@ export default function SkillWorkbench({
 
         {activeSkill === 'risk' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="border border-slate-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="border border-slate-200 rounded-lg p-4 grid grid-cols-2 gap-3">
               <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-                Daily Max Loss Limit (%)
+                Daily Max Loss (%)
                 <input
                   type="number"
                   step={0.5}
@@ -700,12 +779,45 @@ export default function SkillWorkbench({
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-                Realized P&L Today ({curSym})
+                Realized P&amp;L Today ({curSym})
                 <input
                   type="number"
                   step={50}
                   value={realizedDailyPnl}
                   onChange={(e) => setRealizedDailyPnl(Number(e.target.value))}
+                  className="px-2.5 py-2 border border-slate-300 rounded-md font-mono tabular-nums text-sm text-slate-900"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
+                Max Trades / Day
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={config.maxTradesPerDay}
+                  onChange={(e) =>
+                    onUpdateConfig({
+                      ...config,
+                      maxTradesPerDay: Math.max(1, Number(e.target.value)),
+                    })
+                  }
+                  className="px-2.5 py-2 border border-slate-300 rounded-md font-mono tabular-nums text-sm text-slate-900"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
+                Min Risk : Reward
+                <input
+                  type="number"
+                  step={0.1}
+                  min={1}
+                  max={5}
+                  value={config.minRiskReward}
+                  onChange={(e) =>
+                    onUpdateConfig({
+                      ...config,
+                      minRiskReward: Math.max(1, Number(e.target.value)),
+                    })
+                  }
                   className="px-2.5 py-2 border border-slate-300 rounded-md font-mono tabular-nums text-sm text-slate-900"
                 />
               </label>
@@ -736,6 +848,12 @@ export default function SkillWorkbench({
                 <span className="text-slate-600">Remaining Loss Budget</span>
                 <span className="font-mono tabular-nums text-slate-900">
                   {curSym}{riskStatus.remainingLossBudget.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Trades Remaining Today</span>
+                <span className="font-mono tabular-nums text-slate-900">
+                  {riskStatus.tradesRemainingToday} / {config.maxTradesPerDay}
                 </span>
               </div>
               <div className="text-xs text-slate-600 pt-1 border-t border-slate-100">
@@ -824,7 +942,6 @@ export default function SkillWorkbench({
               </div>
             </div>
 
-            {/* Equity Fan Chart */}
             <div className="border border-slate-200 rounded-lg p-3 bg-slate-50">
               <div className="text-xs text-slate-500 mb-2">
                 12 Sample Monte Carlo Equity Trajectories ({timeMachine.tradesCount} trades)
@@ -873,7 +990,7 @@ export default function SkillWorkbench({
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="bg-slate-50 p-2.5 rounded border border-slate-200">
-                  <div className="text-slate-500">Side & Quantity</div>
+                  <div className="text-slate-500">Side &amp; Quantity</div>
                   <div className="font-mono font-bold text-slate-900 mt-0.5">
                     {tradeSide} {budget.recommendedShares} shares
                   </div>
@@ -910,7 +1027,7 @@ export default function SkillWorkbench({
                     onClick={handlePlaceOrder}
                     className="px-4 py-2.5 bg-slate-900 text-white text-xs font-semibold rounded-lg hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
                   >
-                    Confirm & Submit Paper Order
+                    Confirm &amp; Submit Paper Order
                   </button>
                 </>
               )}
@@ -1101,7 +1218,7 @@ export default function SkillWorkbench({
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="text-xs text-slate-600">
-                Public House & Senate periodic transaction reports
+                Public House &amp; Senate periodic transaction reports
               </span>
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button

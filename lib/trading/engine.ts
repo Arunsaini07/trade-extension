@@ -253,12 +253,42 @@ export function assessRiskGuardrails(input: RiskInput): RiskAssessment {
     Math.max(0, input.openPositionRiskDollars) +
     Math.max(0, input.proposedTradeRiskDollars);
   const totalProjectedRiskPct = round2((combinedRisk / balance) * 100);
+  const maxTrades = Math.max(1, input.maxTradesPerDay ?? 5);
+  const placedToday = Math.max(0, input.tradesPlacedToday ?? 0);
+  const tradesRemainingToday = Math.max(0, maxTrades - placedToday);
+
+  if (placedToday >= maxTrades) {
+    return {
+      dailyLossLimitDollars,
+      remainingLossBudget,
+      totalProjectedRiskPct,
+      tradesRemainingToday: 0,
+      status: 'LOCKED',
+      reason: `Overtrading protection: max ${maxTrades} trades/day reached.`,
+    };
+  }
+
+  if (
+    typeof input.proposedRiskReward === 'number' &&
+    typeof input.minRiskReward === 'number' &&
+    input.proposedRiskReward < input.minRiskReward
+  ) {
+    return {
+      dailyLossLimitDollars,
+      remainingLossBudget,
+      totalProjectedRiskPct,
+      tradesRemainingToday,
+      status: 'LOCKED',
+      reason: `Risk-to-reward (1:${input.proposedRiskReward.toFixed(2)}) is below minimum 1:${input.minRiskReward.toFixed(2)}.`,
+    };
+  }
 
   if (realizedLoss >= dailyLossLimitDollars) {
     return {
       dailyLossLimitDollars,
       remainingLossBudget: 0,
       totalProjectedRiskPct,
+      tradesRemainingToday,
       status: 'LOCKED',
       reason: 'Daily max loss limit reached. New entries are blocked for today.',
     };
@@ -269,18 +299,20 @@ export function assessRiskGuardrails(input: RiskInput): RiskAssessment {
       dailyLossLimitDollars,
       remainingLossBudget,
       totalProjectedRiskPct,
+      tradesRemainingToday,
       status: 'LOCKED',
       reason: 'Proposed trade plus open risk exceeds remaining daily loss budget.',
     };
   }
 
-  if (combinedRisk >= dailyLossLimitDollars * 0.7) {
+  if (combinedRisk >= dailyLossLimitDollars * 0.7 || tradesRemainingToday <= 1) {
     return {
       dailyLossLimitDollars,
       remainingLossBudget,
       totalProjectedRiskPct,
+      tradesRemainingToday,
       status: 'CAUTION',
-      reason: 'Approaching daily drawdown threshold. Reduce size or tighten stops.',
+      reason: 'Approaching daily drawdown or trade count limit. Tighten size.',
     };
   }
 
@@ -288,8 +320,9 @@ export function assessRiskGuardrails(input: RiskInput): RiskAssessment {
     dailyLossLimitDollars,
     remainingLossBudget,
     totalProjectedRiskPct,
+    tradesRemainingToday,
     status: 'CLEAR',
-    reason: 'Within daily drawdown and per-trade exposure rules.',
+    reason: 'Within daily drawdown, trade count, and per-trade exposure rules.',
   };
 }
 
